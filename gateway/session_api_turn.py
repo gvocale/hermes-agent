@@ -257,7 +257,7 @@ def owns_api_run(adapter, run_id, owner_scope):
     return _valid_owner_scope(stored) and hmac.compare_digest(stored, owner_scope)
 
 
-def recover_api_turns(adapter):
+async def recover_api_turns(adapter):
     """Recover committed work only after the real API adapter is published. A parked profile's
     retained (retiring) authority is not served: its store is never read here."""
     from gateway.session_authorities import owner_scope, serving_authorities
@@ -265,16 +265,19 @@ def recover_api_turns(adapter):
         # Startup is unscoped (the launch profile's home): each profile's media root, config and
         # API bindings must pair with its own state.db, never the launch profile's.
         with owner_scope(authority):
-            recover_authority_api_turns(adapter, authority)
+            await recover_authority_api_turns(adapter, authority)
 
 
-def recover_authority_api_turns(adapter, authority):
-    from gateway.session_ingress_media import collect_unheld_api_images
+async def recover_authority_api_turns(adapter, authority):
     import logging
-    store = authority_persistence(authority)
-    collect_unheld_api_images(store)
     from gateway.session_api_media import compact_settled_api_payloads
-    compact_settled_api_payloads(store)
+    from gateway.session_ingress_media import collect_unheld_api_images
+
+    store = authority_persistence(authority)
+    # These sweeps can scan the full transcript or admission history. Leave the gateway
+    # loop responsive while preserving per-profile scope and recovery order.
+    await asyncio.to_thread(collect_unheld_api_images, store)
+    await asyncio.to_thread(compact_settled_api_payloads, store)
     targets = sorted(store.admissions.pending_targets(statuses=frozenset({'queued'}), principal_id='api'))
     for sid in targets:
         try:

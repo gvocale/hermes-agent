@@ -1,5 +1,7 @@
 """Deleting a session and recovering API turns stay under SQLite's expression limit (#140090)."""
+import asyncio
 import sqlite3
+import threading
 
 import pytest
 from aiohttp import web
@@ -92,7 +94,8 @@ async def test_a_cleanup_failure_after_the_delete_committed_is_not_a_500(api, ow
     assert _remaining(planted) == [planted[0][0]]
 
 
-def test_startup_recovery_survives_a_thousand_api_images(api, owner, monkeypatch):
+@pytest.mark.asyncio
+async def test_startup_recovery_survives_a_thousand_api_images(api, owner, monkeypatch):
     """Image collection at startup must not abort recovery of a queued API turn."""
     _, _, row = admit_api_turn(
         api, session_id='queued', request_id='queued-turn',
@@ -103,13 +106,14 @@ def test_startup_recovery_survives_a_thousand_api_images(api, owner, monkeypatch
     _mention(owner, kept_digest, kept_path.name)
     scheduled = []
     monkeypatch.setattr(owner, '_schedule', lambda ref: scheduled.append(ref.session_id))
-    recover_api_turns(api)
+    await recover_api_turns(api)
     assert scheduled == ['queued']
     assert _remaining(planted) == [kept_digest]
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize('error', _STORE_ERRORS, ids=type)
-def test_startup_recovery_continues_when_image_collection_fails(api, owner, monkeypatch, caplog, error):
+async def test_startup_recovery_continues_when_image_collection_fails(api, owner, monkeypatch, caplog, error):
     """A collection error is logged and skipped, never a reason to leave queued turns unscheduled."""
     admit_api_turn(
         api, session_id='queued', request_id='queued-turn',
@@ -118,6 +122,43 @@ def test_startup_recovery_continues_when_image_collection_fails(api, owner, monk
     monkeypatch.setattr('persistence.sqlite.authority._admission_media._history_mentions', _exploding(error))
     scheduled = []
     monkeypatch.setattr(owner, '_schedule', lambda ref: scheduled.append(ref.session_id))
-    recover_api_turns(api)
+    await recover_api_turns(api)
     assert scheduled == ['queued']
     assert 'API image collection failed' in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_startup_attachment_scan_allows_health_requests(api, owner, monkeypatch):
+    from persistence.sqlite.authority import _admission_media
+
+    planted = _plant(2)
+    kept_digest, kept_path = planted[-1]
+    _mention(owner, kept_digest, kept_path.name)
+    loop = asyncio.get_running_loop()
+    scan_entered = asyncio.Event()
+    release_scan = threading.Event()
+    scan_released_by_test = []
+    original_scan = _admission_media._history_mentions
+
+    def held_scan(conn, references, after_id=0):
+        loop.call_soon_threadsafe(scan_entered.set)
+        scan_released_by_test.append(release_scan.wait(timeout=5))
+        return original_scan(conn, references, after_id)
+
+    monkeypatch.setattr(_admission_media, '_history_mentions', held_scan)
+    app = web.Application()
+    app.router.add_get('/health', api._handle_health)
+
+    async with TestClient(TestServer(app)) as client:
+        recovery = asyncio.create_task(recover_api_turns(api))
+        try:
+            await asyncio.wait_for(scan_entered.wait(), timeout=5)
+            async with client.get('/health', timeout=3) as response:
+                assert response.status == 200
+            assert not recovery.done(), 'Health must respond before the scan finishes'
+        finally:
+            release_scan.set()
+            await recovery
+
+    assert scan_released_by_test[0], 'The scan timed out while blocking the gateway loop'
+    assert _remaining(planted) == [kept_digest]
