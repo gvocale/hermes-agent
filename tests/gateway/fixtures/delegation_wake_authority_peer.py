@@ -413,14 +413,14 @@ async def s_queued_restart(rig, out):
     rig.runner, rig.adapter = runner2, adapter2
     rig.url = f"http://127.0.0.1:{adapter2._port}/v1/chat/completions"
     rig.watcher = asyncio.create_task(runner2._async_delegation_watcher(interval=rig.interval))
-    runner2._publish_primary_adapter(Platform.API_SERVER, adapter2)
+    await runner2._publish_primary_adapter(Platform.API_SERVER, adapter2)
     await asyncio.sleep(float(os.environ.get("RESTART_WAIT", "8")))
     rows = rig.rows("sess-qr")
     out["model_calls_after_restart"] = [r["last_user"][:60] for r in rig.peer.requests[calls_before:]]
     out["rows_after_restart_idle"] = shape(rows)
     out["wakes_after_restart_idle"] = len(wake_rows(rows))
     out["delivery_rows_after_restart_idle"] = len(delivery_rows(rows))
-    status, body = await rig.turn("sess-qr", "NEXTQ please")
+    status, _ = await rig.turn("sess-qr", "NEXTQ please")
     rows = rig.rows("sess-qr")
     out["next_turn_status"] = status
     out["rows_final"] = shape(rows)
@@ -460,7 +460,7 @@ async def s_wake_fails(rig, out, *, tools=False, marker=""):
     result must not be written a second time; the next turn then shows the model exactly one copy of it."""
     rig.peer.fail_wake = not tools
     await rig.make_session("sess-f")
-    summary = ("RESULT_WF TOOL_THEN_FAIL%s " % marker if tools else "RESULT_WF ") + "the helper finished"
+    summary = (f"RESULT_WF TOOL_THEN_FAIL{marker} " if tools else "RESULT_WF ") + "the helper finished"
     rig.complete("sess-f", "deleg_fail", summary=summary)
     await rig.wait_for(lambda: (rig.ledger("deleg_fail") or {}).get("delivery_state") in ("delivered", "dropped"), 60, "ledger final")
     await asyncio.sleep(1)
@@ -593,11 +593,11 @@ async def s_hard_kill_b(rig, out):
     300 s in production (here 1 s); the startup replay of undelivered completions then re-offers the result. Real:
     gateway startup recovery (``initialize_session_authority`` fences the lost turn; ``_publish_primary_adapter``
     recovers queued API turns), the durable ledger, the watcher loop, and the owner's next message."""
-    import persistence.sqlite.authority.coordination as coordination
+    from persistence.sqlite.authority import coordination
     from gateway.config import Platform
     from tools.async_delegation import restore_undelivered_completions
     from tools.process_registry import process_registry as pr
-    rig.runner._publish_primary_adapter(Platform.API_SERVER, rig.adapter)
+    await rig.runner._publish_primary_adapter(Platform.API_SERVER, rig.adapter)
     coordination.DELEGATION_CLAIM_STALE_SECONDS = 1.0
     await asyncio.sleep(1.5)
     out["restored"] = restore_undelivered_completions(pr.completion_queue)
@@ -642,12 +642,12 @@ async def s_owner_kill_b(rig, out):
     production, 1 s here). Real: startup recovery fences the owner's lost turn ``unknown`` and pauses the session, the
     ledger replay, the watcher, the self-post, then the owner pressing Discard (``resolve_unknown_as_owner``) and
     sending his next message."""
-    import persistence.sqlite.authority.coordination as coordination
+    from persistence.sqlite.authority import coordination
     from gateway.config import Platform
     from gateway.session_contract import SessionRef
     from tools.async_delegation import restore_undelivered_completions
     from tools.process_registry import process_registry as pr
-    rig.runner._publish_primary_adapter(Platform.API_SERVER, rig.adapter)
+    await rig.runner._publish_primary_adapter(Platform.API_SERVER, rig.adapter)
     coordination.DELEGATION_CLAIM_STALE_SECONDS = 1.0
     authority = rig.runner.session_authority
     await asyncio.sleep(1.5)
@@ -714,12 +714,11 @@ async def main(name):
     peer = Server()
     wake = os.environ.get("WAKE", "1") == "1"
     backoff = float(os.environ["BACKOFF"]) if os.environ.get("BACKOFF") else None
-    kwargs = {}
     fn = SCENARIOS[name][0] if name in SCENARIOS else None
     if name == "wake_fails_tools":
         fn = lambda rig, out: s_wake_fails(rig, out, tools=True)
     if name == "wake_fails_many_rows":  # TOOL_THEN_FAIL with NTOOLS_<n> parallel tool calls (rows after the wake row)
-        fn = lambda rig, out: s_wake_fails(rig, out, tools=True, marker=" NTOOLS_%s" % os.environ.get("NTOOLS", "30"))
+        fn = lambda rig, out: s_wake_fails(rig, out, tools=True, marker=f" NTOOLS_{os.environ.get('NTOOLS', '30')}")
     if name.startswith("busy"):
         hold = float(os.environ.get("HOLD", "3"))
         fn = lambda rig, out: s_busy(rig, out, hold_seconds=hold)

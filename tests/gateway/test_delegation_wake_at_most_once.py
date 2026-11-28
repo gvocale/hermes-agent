@@ -12,7 +12,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from tests.gateway.test_delegation_completion_wake import (  # noqa: F401  (fixtures)
+from tests.gateway.test_delegation_completion_wake import (
     SESSION, _deliver, _rows, env, home, wake_on, wake_posts,
 )
 
@@ -195,7 +195,7 @@ async def test_the_other_wakes_still_treat_a_503_admission_queued_as_a_failure()
     async def queued(state, request):
         return web.json_response(_QUEUED, status=503)
 
-    state, client, adapter = await _serve(queued)
+    _, client, adapter = await _serve(queued)
     try:
         with pytest.raises(RuntimeError, match="HTTP 503"):
             await wake._self_post_chat_completion(adapter, text="x", session_id=SESSION)

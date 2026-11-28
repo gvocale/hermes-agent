@@ -23,7 +23,7 @@ from session_rules.turns import AUTOMATED_NOTICE
 from tests.fixtures.storage_read import transcript_rows
 from tests.fixtures.storage_seed import seed_session
 from tests.gateway.fixtures.delegation_secret_shapes import SHAPES
-from tests.gateway.fixtures.storage_handles import close_storage_handles, storage_handle  # noqa: F401
+from tests.gateway.fixtures.storage_handles import close_storage_handles, storage_handle
 from tests.gateway.test_api_server_active_work_drain import (
     _TURN_UNBLOCK_TIMEOUT, _make_admission_app, _parked_agent,
 )
