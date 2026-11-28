@@ -37,16 +37,18 @@ CASES = [
 ]
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize('case,request_id,message,history,sweep,check', CASES, ids=[c[0] for c in CASES])
-def test_settled_api_rows_drop_what_no_terminal_reader_needs(api, owner, case, request_id, message, history,
-                                                             sweep, check):
+async def test_settled_api_rows_drop_what_no_terminal_reader_needs(
+    api, owner, case, request_id, message, history, sweep, check,
+):
     kwargs = dict(session_id='s-' + case, request_id=request_id, user_message=message, conversation_history=history)
     _, _, row = admit_api_turn(api, **kwargs)
     started = owner.persistence.admissions.claim(epoch=owner.epoch, session_id=row['target_session_id'])
     owner.persistence.admissions.settle(epoch=owner.epoch, admission_id=row['admission_id'],
                                         generation=started.generation, outcome='completed')
     if sweep:
-        recover_api_turns(api)
+        await recover_api_turns(api)
     else:
         compact_settled_api_payloads(authority_persistence(owner), row['admission_id'])
     assert check(_stored(owner, row['admission_id'])), _stored(owner, row['admission_id'])

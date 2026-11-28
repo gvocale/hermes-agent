@@ -3,6 +3,8 @@ import base64
 import os
 from pathlib import Path
 
+import pytest
+
 from gateway.platforms.api_server_response_admissions import admitted_context
 from gateway.session_contract import SessionRef
 from gateway.session_api_turn import admit_api_turn, recover_api_turns
@@ -33,7 +35,8 @@ def _stored(owner):
         return dict(conn.execute('SELECT request_id, payload_json FROM session_admissions').fetchall())
 
 
-def test_settled_rows_drop_inline_base64_but_retry_replay_restart_and_cleanup_hold(api, owner):
+@pytest.mark.asyncio
+async def test_settled_rows_drop_inline_base64_but_retry_replay_restart_and_cleanup_hold(api, owner):
     rows = [admit_api_turn(api, session_id=f'chat-{n}', request_id=f'turn-{n}', user_message=_content(),
                            conversation_history=[])[2] for n in range(4)]
     for row in rows[:2]:
@@ -44,7 +47,7 @@ def test_settled_rows_drop_inline_base64_but_retry_replay_restart_and_cleanup_ho
         'every settled identical-image turn kept its own base64 copy'
     for row in rows[2:]:
         _settle(owner, row, release=False)  # the owner died between settlement and its media pass
-    recover_api_turns(api)  # startup recovery compacts what the crash left behind
+    await recover_api_turns(api)  # startup recovery compacts what the crash left behind
     assert all(len(payload) < len(IMAGE) for payload in _stored(owner).values())
     # An exact retry still matches the admission digest and returns the settled admission.
     retry = admit_api_turn(api, session_id='chat-0', request_id='turn-0', user_message=_content(),

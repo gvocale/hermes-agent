@@ -24,7 +24,8 @@ def test_admission_with_a_policy_but_no_dispatch_is_refused(api, owner):
     assert owner.persistence.admissions.list(session_id='policy-only') == []
 
 
-def test_queued_policy_only_admission_from_an_older_build_is_not_recovered(api, owner, monkeypatch):
+@pytest.mark.asyncio
+async def test_queued_policy_only_admission_from_an_older_build_is_not_recovered(api, owner, monkeypatch):
     from gateway.session_api_turn import recover_api_turns
     _, ref, row = admit_api_turn(api, session_id='legacy-policy', request_id='queued-turn',
                                  user_message='hello', conversation_history=[])
@@ -35,7 +36,7 @@ def test_queued_policy_only_admission_from_an_older_build_is_not_recovered(api, 
     owner.sessions.clear()
     scheduled = []
     monkeypatch.setattr(owner, '_schedule', lambda ref: scheduled.append(ref.session_id))
-    recover_api_turns(api)
+    await recover_api_turns(api)
     assert scheduled == []
     # The drain runs the same check before it claims the row.
     with pytest.raises(AuthorityRefusal, match='permission_denied'):

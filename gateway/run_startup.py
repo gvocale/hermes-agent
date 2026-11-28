@@ -1358,7 +1358,7 @@ class GatewayStartupMixin:
                 )
                 continue
             if outcome == "ok":
-                self._publish_primary_adapter(platform, adapter)
+                await self._publish_primary_adapter(platform, adapter)
                 connected_count += 1
                 # connect() may return True on a degraded (unconfirmed) receive path; don't stamp "connected".
                 _degraded = adapter.send_path_degraded
