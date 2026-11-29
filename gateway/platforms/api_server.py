@@ -3611,6 +3611,25 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             expected_provider = self._clean_runtime_id(
                 resolved_provider or requested_provider, max_len=80)
             expected_model = self._clean_runtime_id(route.get("model") or requested_runtime.get("model"))
+            expected_base_url = ""
+            if not resolved_provider and requested_provider and requested_provider != actual_provider:
+                # Gateway-runner agents carry no stored runtime (INFRA-1916). Resolve the requested
+                # name like _apply_provider_runtime does, so a named custom provider compares as
+                # the runtime name it runs under ("custom") and by its base_url.
+                try:
+                    resolved_rt = self._resolve_provider_runtime(
+                        requested_provider, target_model=expected_model or None, required=False) or {}
+                except Exception:
+                    resolved_rt = {}
+                resolved_name = self._clean_runtime_id(resolved_rt.get("provider"), max_len=80)
+                if resolved_name:
+                    expected_provider = resolved_name
+                    expected_base_url = str(resolved_rt.get("base_url") or "").strip().rstrip("/")
+            actual_base_url = str(getattr(agent, "base_url", "") or "").strip().rstrip("/")
+            if expected_base_url and actual_base_url and expected_base_url != actual_base_url:
+                raise RuntimeError(
+                    "confirmed model lock runtime mismatch: "
+                    f"expected provider={requested_provider or expected_provider} base_url differs from the agent's")
             if (expected_provider and actual_provider != expected_provider) or (
                 expected_model and actual_model != expected_model):
                 raise RuntimeError(
