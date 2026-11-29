@@ -1049,6 +1049,53 @@ def test_confirmed_runtime_lock_accepts_resolved_provider_identity(
     assert runtime["requested"]["provider"] == "custom:my-endpoint"
 
 
+def _runner_agent(provider="custom", model="inkling-2-mini-chat", base_url="http://studio:8001/v1"):
+    """Gateway-runner agent: no stored ``_hermes_api_runtime``."""
+    class RunnerAgent:
+        pass
+    agent = RunnerAgent()
+    agent.provider, agent.model, agent.base_url = provider, model, base_url
+    return agent
+
+
+def _lock_check(adapter, agent, monkeypatch, *, requested="studio-inkling", model="inkling-2-mini-chat"):
+    monkeypatch.setattr(
+        adapter, "_resolve_provider_runtime",
+        lambda provider, *, target_model, required: (
+            {"provider": "custom", "base_url": "http://studio:8001/v1/"} if provider == "studio-inkling" else None))
+    return adapter._turn_runtime_metadata(
+        agent, route={"provider": requested, "model": model},
+        requested_runtime={"provider": requested, "model": model},
+        route_source="session_model_lock", confirmed_runtime_lock=True)
+
+
+def test_runner_agent_named_custom_provider_passes_lock(adapter, monkeypatch):
+    runtime = _lock_check(adapter, _runner_agent(), monkeypatch)
+    assert runtime["provider"] == "custom"
+    assert runtime["requested"]["provider"] == "studio-inkling"
+
+
+def test_runner_agent_wrong_provider_fails_lock(adapter, monkeypatch):
+    with pytest.raises(RuntimeError, match="confirmed model lock runtime mismatch"):
+        _lock_check(adapter, _runner_agent(provider="anthropic", base_url=""), monkeypatch)
+
+
+def test_runner_agent_wrong_model_fails_lock(adapter, monkeypatch):
+    with pytest.raises(RuntimeError, match="confirmed model lock runtime mismatch"):
+        _lock_check(adapter, _runner_agent(model="other-model"), monkeypatch)
+
+
+def test_runner_agent_other_named_provider_base_url_fails_lock(adapter, monkeypatch):
+    with pytest.raises(RuntimeError, match="confirmed model lock runtime mismatch"):
+        _lock_check(adapter, _runner_agent(base_url="http://studio:8002/v1"), monkeypatch)
+
+
+def test_runner_agent_anthropic_unchanged(adapter, monkeypatch):
+    agent = _runner_agent(provider="anthropic", model="claude-x", base_url="")
+    runtime = _lock_check(adapter, agent, monkeypatch, requested="anthropic", model="claude-x")
+    assert runtime["provider"] == "anthropic"
+
+
 def test_confirmed_runtime_lock_disables_global_fallback_model(adapter, monkeypatch):
     _patch_api_server_runtime(monkeypatch)
     monkeypatch.setattr(
