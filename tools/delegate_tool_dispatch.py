@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 from hermes_cli.observability.shared_metrics_loop import begin_delegation_run, finish_delegation_unit
 from tools.async_delegation import _new_delegation_id, record_unit_child
 from tools.delegate_tool_child_run import _attach_child, _close_child, _detach_child, _fabricated_entry, _signal_child_stop
-from tools.delegate_tool_config import _get_max_async_children
+from tools.delegate_tool_config import _get_max_background_delegations
 from tools.delegate_tool_progress import (
     SUBAGENT_FAILURE_STATUSES, _print_completion_line, _quiet, describe_subagent_failure, format_batch_tag,
 )
@@ -279,9 +279,9 @@ _SYNC_FALLBACK_NOTES = {
         "job, a Kanban worker, or a stateless HTTP endpoint). The subagent(s) ran SYNCHRONOUSLY and the result is included above."
     ),
     "at_capacity": (
-        "The background delegation pool was at capacity (delegation.max_concurrent_children), so the subagent(s) ran "
+        "The background delegation pool was at capacity (delegation.max_background_delegations), so the subagent(s) ran "
         "SYNCHRONOUSLY and the result is included above. Raise "
-        "delegation.max_concurrent_children in config.yaml to allow more concurrent background delegations."
+        "delegation.max_background_delegations in config.yaml to allow more concurrent background delegations."
     ),
 }
 
@@ -492,7 +492,7 @@ def _dispatch_background(batch: _Batch) -> str:
     session_key, origin_ui_session_id = _resolve_async_session_key(parent_agent, batch.origin_ui_session_id)
     routing = dict(
         session_key=session_key, origin_ui_session_id=origin_ui_session_id, origin_session_id=wake_sid,
-        parent_session_id=getattr(parent_agent, "session_id", None), max_async_children=_get_max_async_children(),
+        parent_session_id=getattr(parent_agent, "session_id", None), max_async_children=_get_max_background_delegations(),
     )
 
     units = [replace(unit, refused=[]) for unit in _units_of(batch)]

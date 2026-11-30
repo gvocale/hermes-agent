@@ -194,3 +194,50 @@ class TestOwnerRefusalMidBatch(unittest.TestCase):
         self.assertIn("refused another subagent", result["error"])
         mock_run.assert_not_called()
         built.close.assert_called_once_with()
+
+
+class TestQuotedMarkersAreLiterals(unittest.TestCase):
+    """gio patch 3 (INFRA-1972): a marker inside a quoted span of its line, or a brace marker right after % or $,
+    is a literal the goal quotes. An unquoted marker is still refused. Table of the card's cases."""
+
+    CASES = [
+        ("Fix <file_name> in {repo path}", True),
+        ("Review PR <PR-NUMBER> now", True),
+        ("the chip label '<provider_label> \u00b7 <work_label>' when the picks equal a preset", False),
+        ("run `curl -s -w '%{http_code}' URL` and report", False),
+        ('write "${out_dir}/report.md"', False),
+        ("don't touch <file_name> and don't stop", True),
+        ("write ${out_dir}/report.md and print %{http_code}", False),
+        ("write the \u201c<provider_label> label\u201d and the \u2018<work_label> label\u2019 today", False),
+        ("the text 'it's <work_label> here' stays quoted", False),
+        ("'<provider_label>' then <work_label> unquoted", True),
+        ("an open quote ' never closes <work_label> here", True),
+        ("a <work_label> marker on one line\nand 'a quote on the next <other_label> line'", True),
+        ("a quote 'opens here\n<work_label>' and closes on the next line", True),
+        ("angle marker after dollar $<work_label> is not a variable", True),
+    ]
+
+    def test_table(self):
+        from tools.delegate_tool_tasks import _validate_batch_tasks
+        for goal, refused in self.CASES:
+            error = _validate_batch_tasks([{"goal": goal}])
+            self.assertEqual(error is not None, refused, goal)
+            if refused:
+                self.assertIn("template marker", error, goal)
+
+    def test_goal_of_the_refused_chat_call_is_allowed(self):
+        """The goal of messages.id 897461 (chat 5ec4c37a58c4, task 1), refused before this patch."""
+        import os
+        from tools.delegate_tool_tasks import _validate_batch_tasks
+        path = os.path.join(os.path.dirname(__file__), "fixtures_infra1970_refused_goal.txt")
+        with open(path, encoding="utf-8") as fh:
+            goal = fh.read()
+        self.assertIn("'<provider_label> \u00b7 <work_label>'", goal)
+        self.assertIsNone(_validate_batch_tasks([{"goal": goal}]))
+
+    def test_refusal_says_nothing_started_and_other_calls_are_separate(self):
+        result = _call([{"goal": GOOD_A}, {"goal": "Implement <feature_name> end to end"}])
+        message = result["error"]
+        self.assertIn("template marker", message)
+        self.assertIn("No task of this call was started", message)
+        self.assertIn("other delegate_task calls in the same step are judged separately", message)
