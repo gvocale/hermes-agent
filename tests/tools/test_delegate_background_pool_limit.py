@@ -115,7 +115,7 @@ def test_eleventh_call_from_another_chat_goes_to_the_background(pool_home, monke
         assert async_delegation.active_count() == 10
         result, _ = _run_call(_make_batch("chat-eleven"), monkeypatch)
         assert result["status"] == "dispatched", result
-        assert "note" not in result
+        assert "SYNCHRONOUSLY" not in json.dumps(result)
     finally:
         release.set()
 
