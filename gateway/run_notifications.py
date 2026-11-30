@@ -1885,33 +1885,81 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                 # coalesce. See #70300.
                 groups: dict[tuple[str, ...], list[dict]] = {}
                 # Dequeued but not yet admitted: a restart waiting for idle still counts these.
-                self._async_notices_in_delivery = list(async_events)
+                # A delivery task keeps its events here until it ends (``_forget_async_notices``).
+                self._async_notices_in_delivery = [*getattr(self, "_async_notices_in_delivery", []), *async_events]
                 try:
                     for evt in async_events:
                         self._enrich_async_delegation_routing(evt)
                         groups.setdefault(self._event_route_key(evt, self._ASYNC_GROUP_KEY_FIELDS), []).append(evt)
                     await self._deliver_async_delegation_groups(groups, _pr)
-                finally:
-                    self._async_notices_in_delivery = []
-            await asyncio.sleep(interval)
+                except BaseException:
+                    # Not handed to a task: nothing owns the events that are not in flight.
+                    live = {id(e) for g in self.__dict__.get("_async_delegation_task_groups", {}).values() for e in g}
+                    self._forget_async_notices([e for e in async_events if id(e) not in live])
+                    raise
+            try:
+                await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                await self._finish_async_delegation_tasks(cancel=True)
+                raise
+        # Stopping: every delivery already started finishes before the watcher returns.
+        await self._finish_async_delegation_tasks()
 
     async def _deliver_async_delegation_groups(self, groups: dict, _pr) -> None:
-        """Deliver each route group as one turn; a refused or failed group goes back on the queue."""
-        for group in groups.values():
-            if any(evt.get("_watch_next_retry_at", 0) > time.monotonic() for evt in group):
+        """Start each route group's delivery as its own task and return at once, so a wake turn that is still
+        running for one chat never holds up the result of another (INFRA-1964). One delivery per chat is in
+        flight at a time: a group for a chat that already has one goes back on the queue (no backoff) and is
+        taken on the first pass after that delivery ends, so two completions for one chat give two turns one
+        after the other, never side by side. The tasks are kept in ``_async_delegation_tasks``; the watcher
+        waits for them when it stops (``_finish_async_delegation_tasks``)."""
+        tasks = self.__dict__.setdefault("_async_delegation_tasks", {})
+        task_groups = self.__dict__.setdefault("_async_delegation_task_groups", {})
+        for key, group in groups.items():
+            chat_key = str(group[0].get("parent_session_id") or group[0].get("session_key") or "") or key
+            running = tasks.get(chat_key)
+            if (any(evt.get("_watch_next_retry_at", 0) > time.monotonic() for evt in group)
+                    or (running is not None and not running.done())):
                 for evt in group:
                     _pr.completion_queue.put(evt)
+                self._forget_async_notices(group)
                 continue
-            try:
-                delivered = await self._deliver_async_delegation_group(group)
-                if delivered is False:
-                    self._back_off_refused_completions(group)
-                    for evt in group:
-                        _pr.completion_queue.put(evt)
-            except Exception as e:
+            task = asyncio.create_task(self._deliver_async_delegation_group_task(group, _pr))
+            tasks[chat_key] = task
+            task_groups[chat_key] = group
+            task.add_done_callback(lambda t, k=chat_key: tasks.get(k) is t and (tasks.pop(k, None), task_groups.pop(k, None)))
+
+    async def _deliver_async_delegation_group_task(self, group: list[dict], _pr) -> None:
+        """One chat's delivery: a refused or failed group goes back on the queue."""
+        try:
+            delivered = await self._deliver_async_delegation_group(group)
+            if delivered is False:
+                self._back_off_refused_completions(group)
                 for evt in group:
                     _pr.completion_queue.put(evt)
-                logger.error("Async delegation injection error: %s", e, exc_info=True)
+        except asyncio.CancelledError:
+            for evt in group:  # the watcher is being cancelled; the ledger row replays it after a restart
+                _pr.completion_queue.put(evt)
+            raise
+        except Exception as e:
+            for evt in group:
+                _pr.completion_queue.put(evt)
+            logger.error("Async delegation injection error: %s", e, exc_info=True)
+        finally:
+            self._forget_async_notices(group)
+
+    def _forget_async_notices(self, events: list[dict]) -> None:
+        """Stop counting these events as dequeued-but-not-admitted (a restart wait holds for them)."""
+        gone = {id(e) for e in events}
+        self._async_notices_in_delivery = [e for e in getattr(self, "_async_notices_in_delivery", []) if id(e) not in gone]
+
+    async def _finish_async_delegation_tasks(self, *, cancel: bool = False) -> None:
+        """Wait for (or, when the watcher itself is cancelled, cancel) every delivery task the watcher started."""
+        pending = [t for t in self.__dict__.get("_async_delegation_tasks", {}).values() if not t.done()]
+        if cancel:
+            for t in pending:
+                t.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     @staticmethod
     def _back_off_refused_completions(group: list[dict]) -> None:
