@@ -833,11 +833,22 @@ async def run_internal_session_turn(self, *, session_id: str, text: str, profile
                 model_alias=self._model_name)
             if err is not None:
                 raise RuntimeError(f"internal wake route conflict for session {resolved!r}")
+            run_extra: dict[str, Any] = dict(requested_runtime={}, route_source="global")
+            wake_lock, lock_error = self._wake_lock_selection(session)
+            if lock_error is not None:
+                # Same rule as the HTTP self-post: a locked chat never wakes on the global model.
+                raise RuntimeError(f"internal wake refused for session {resolved!r}: its saved model lock "
+                                   "cannot be routed")
+            if wake_lock is not None:
+                route = wake_lock["route"]
+                overrides = {k: v for k, v in overrides.items()
+                             if k not in ("requested_model", "requested_provider", "model_options")}
+                overrides.update(wake_lock["kwargs"])
+                run_extra = {}
             await self._run_agent(
                 user_message=text, conversation_history=history, session_id=resolved,
-                gateway_session_key=None, **overrides, route=route, requested_runtime={},
-                route_source="global", session_history_delivery="1",
-                notification_category=notification_category,
+                gateway_session_key=None, **overrides, route=route, **run_extra,
+                session_history_delivery="1", notification_category=notification_category,
             )
             return
         raise RuntimeError(

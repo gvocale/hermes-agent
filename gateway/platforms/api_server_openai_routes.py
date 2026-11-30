@@ -945,6 +945,18 @@ class OpenAICompatRoutesMixin:
             model_alias=model_name)
         if selection_error is not None:
             return selection_error
+        wake_lock = None
+        if provided_session_id and _coerce_request_bool(body.get("hermes_wake_turn"), default=False):
+            # A wake self-post (gateway/wake.py): run on the chat's saved model lock, like its own turns (INFRA-1974).
+            lock_session, lock_lookup_error = await self._get_existing_session_or_404(session_id)
+            wake_lock, wake_lock_error = self._wake_lock_selection(None if lock_lookup_error else lock_session)
+            if wake_lock_error is not None:
+                return wake_lock_error
+        if wake_lock is not None:
+            route = wake_lock["route"]
+            agent_overrides = {k: v for k, v in agent_overrides.items()
+                               if k not in ("requested_model", "requested_provider", "model_options")}
+            agent_overrides.update(wake_lock["kwargs"])
         run_kwargs = dict(
             user_message=user_message, conversation_history=history,
             ephemeral_system_prompt=system_prompt, session_id=session_id,
