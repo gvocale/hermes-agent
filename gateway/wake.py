@@ -397,6 +397,9 @@ async def _self_post_chat_completion(adapter: Any, *, text: str, session_id: str
     headers = {"Authorization": f"Bearer {api_key}", "X-Hermes-Session-Id": session_id}
     payload = {"model": str(getattr(adapter, "_model_name", "") or "hermes-agent"),
                "messages": [{"role": "user", "content": text}], "stream": False}
+    # Asks the server to run this turn on the chat's saved, confirmed model lock (INFRA-1974); a chat without one
+    # keeps the global default. Every self-post is a wake, so watch and kanban wakes get the same rule.
+    payload["hermes_wake_turn"] = True
     if notification_category == "diagnostic":
         payload["hermes_notification_category"] = "diagnostic"
     if at_most_once:

@@ -2007,6 +2007,35 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             return runtime_request
         return self._runtime_request_from_persisted_session_lock(session, body) or runtime_request
 
+    def _wake_lock_selection(self, session: Optional[dict[str, Any]]) -> tuple:
+        """The saved, confirmed model lock of *session* as a wake turn's runtime selection (INFRA-1974).
+
+        -> ``(None, None)`` when the chat has no confirmed lock (the wake keeps the global default);
+        ``(selection, None)`` where ``selection`` holds ``route`` and the ``_run_agent`` keyword arguments of
+        the chat's own turns (the same ones ``_prepare_session_chat`` builds from that lock); or
+        ``(None, 409 response)`` when the lock cannot be routed any more. A wake never falls back to the global
+        model for a locked chat (that is the rule ``_runtime_lock_error`` keeps for the page's own turns): it
+        fails before a turn starts, and the caller keeps the result as a delivery row, which the chat's next
+        turn reads on its own model. The lock is only read, never persisted."""
+        runtime_request = self._runtime_request_from_persisted_session_lock(session, {})
+        if runtime_request is None:
+            return None, None
+        lock_error = self._runtime_lock_error(runtime_request)
+        if lock_error is not None:
+            logger.warning("[%s] wake turn refused: the saved model lock of session %s cannot be routed",
+                           self.name, (session or {}).get("id"))
+            return None, lock_error
+        requested = runtime_request.get("requested") or {}
+        kwargs: dict[str, Any] = {
+            "requested_runtime": requested, "route_source": runtime_request.get("route_source") or "global",
+            "confirmed_runtime_lock": True, "session_model": None}
+        for src_key, dst_key in (("model", "requested_model"), ("provider", "requested_provider")):
+            if requested.get(src_key):
+                kwargs[dst_key] = requested[src_key]
+        if runtime_request.get("model_options"):
+            kwargs["model_options"] = runtime_request["model_options"]
+        return {"route": runtime_request.get("route"), "kwargs": kwargs}, None
+
     @classmethod
     def _sanitize_runtime_metadata(
         cls, *, runtime: Optional[dict[str, Any]] = None, requested_runtime: Optional[dict[str, Any]] = None,
