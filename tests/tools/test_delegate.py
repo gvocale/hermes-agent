@@ -1594,15 +1594,18 @@ class TestConcurrencyDefaults(unittest.TestCase):
         self.assertEqual(_get_max_concurrent_children(), 1)
 
 class TestAsyncCapUnified(unittest.TestCase):
-    """max_async_children is deprecated: the async cap IS max_concurrent_children."""
+    """max_async_children is deprecated and ignored: the pool limit is delegation.max_background_delegations
+    (gio patch 3), no longer delegation.max_concurrent_children (the most children of one call)."""
 
 
     @patch("tools.delegate_tool_config._load_config",
            return_value={"max_concurrent_children": 15, "max_async_children": 3})
     def test_stale_max_async_children_ignored(self, mock_cfg):
-        """A leftover max_async_children in config must not shrink the cap."""
-        from tools.delegate_tool_config import _get_max_async_children
-        self.assertEqual(_get_max_async_children(), 15)
+        """A leftover max_async_children in config must not shrink the cap; the pool no longer follows
+        max_concurrent_children either."""
+        from tools.delegate_tool_config import _get_max_async_children, _get_max_background_delegations
+        self.assertEqual(_get_max_async_children(), 40)
+        self.assertEqual(_get_max_background_delegations(), 40)
 
 # =========================================================================
 # max_spawn_depth clamping

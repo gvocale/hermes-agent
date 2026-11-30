@@ -18,6 +18,49 @@ _TEMPLATE_MARKER_RE = re.compile(
 )
 _MIN_BATCH_GOAL_LEN = 10
 
+# Quote characters that open a span on one line -> the character that closes it. A marker inside such a span is a
+# literal the goal quotes (a UI label format, a curl format string), not a placeholder left unexpanded.
+_QUOTE_PAIRS = {"'": "'", '"': '"', "`": "`", "\u2018": "\u2019", "\u201c": "\u201d", "\u201a": "\u2019",
+                "\u201e": "\u201d", "\u00ab": "\u00bb"}
+
+def _quoted_spans(line: str) -> list[tuple[int, int]]:
+    """``(start, end)`` index pairs of the quoted spans of one line (opening quote to closing quote, both
+    included). A span must close on the same line. A straight single quote opens a span only when it does not
+    follow a letter or digit (``don't`` and ``users'`` never open one) and closes only where no letter or digit
+    follows, so ``'it's here'`` stays one span. Inside a span the other quote characters are plain text."""
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(line)
+    while i < n:
+        closer = _QUOTE_PAIRS.get(line[i])
+        if closer is None or (line[i] == "'" and i > 0 and line[i - 1].isalnum()):
+            i += 1
+            continue
+        j = i + 1
+        while j < n:
+            if line[j] == closer and not (closer in "'\u2019" and j + 1 < n and line[j + 1].isalnum()):
+                break
+            j += 1
+        if j < n:
+            spans.append((i, j))
+            i = j + 1
+        else:
+            i += 1  # never closed on this line: not a span
+    return spans
+
+def _find_unquoted_marker(goal: str) -> Optional[str]:
+    """The first template marker of *goal* that is neither inside a quoted span of its line nor a brace marker
+    right after ``%`` or ``$`` (``%{http_code}``, ``${out_dir}``: a format or shell variable), else None."""
+    for line in goal.split("\n"):
+        spans = _quoted_spans(line)
+        for match in _TEMPLATE_MARKER_RE.finditer(line):
+            start = match.start()
+            if any(a < start < b for a, b in spans):
+                continue
+            if match.group(0)[0] == "{" and start > 0 and line[start - 1] in "%$":
+                continue
+            return match.group(0)
+    return None
+
 def _recover_tasks_from_json_string(tasks: Any) -> tuple[Optional[list[dict[str, Any]]], Optional[str]]:
     """``(parsed_list, None)`` for a JSON-array string, ``(None, error)`` for a bad string, ``(None, None)`` otherwise."""
     if not isinstance(tasks, str):
@@ -49,12 +92,15 @@ def _validate_batch_tasks(task_list: list[dict[str, Any]]) -> Optional[str]:
                 f"Task {i} has a placeholder goal ({goal!r}). Replace it "
                 "with a specific, self-contained description of what the subagent should accomplish."
             )
-        marker = _TEMPLATE_MARKER_RE.search(goal)
+        marker = _find_unquoted_marker(goal)
         if marker:
             return (
                 f"Task {i} goal contains an unexpanded template marker "
-                f"({marker.group(0)!r}). Substitute the real value before "
-                "calling delegate_task — subagents cannot resolve placeholders."
+                f"({marker!r}). Substitute the real value before "
+                "calling delegate_task — subagents cannot resolve placeholders. "
+                "To quote a literal marker, put it inside quotes or backticks on the same line, "
+                "or write it after % or $ (%{name}, ${name}). "
+                "No task of this call was started; other delegate_task calls in the same step are judged separately."
             )
         if len(goal) < _MIN_BATCH_GOAL_LEN and len(task_list) >= 2:
             return (

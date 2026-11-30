@@ -17,6 +17,10 @@ logger = logging.getLogger("tools.delegate_tool")  # log-record parity with the 
 _RUNTIME_PROVIDER_CUSTOM = "custom"
 
 _DEFAULT_MAX_CONCURRENT_CHILDREN = 10
+# gio patch 3 (INFRA-1972): the pool of background delegation CALLS (all chats of the gateway) is sized on its own.
+# A full pool does not save load (the fallback runs the same children inside the parent's turn); it only freezes
+# the parent chat, so the fork default is well above the 10 children one call may have.
+_DEFAULT_MAX_BACKGROUND_DELEGATIONS = 40
 # One-shot guard: _get_max_concurrent_children() runs on every get_definitions()
 # schema rebuild, so the >10 cost advisory would otherwise log on every turn.
 _HIGH_CONCURRENCY_WARNED = False
@@ -165,17 +169,27 @@ def _get_worktree_isolation() -> bool:
     working copy. Git-only and local-backend-only; otherwise silently ignored."""
     return bool(_load_config().get("worktree_isolation", False))
 
-def _get_max_async_children() -> int:
-    """Concurrency cap for background delegations == delegation.max_concurrent_children. At capacity a new async
-    dispatch is REJECTED (not queued) so a runaway model can't pile up unbounded background work; the caller then
-    runs synchronously. A leftover ``delegation.max_async_children`` key is ignored with a one-time warning."""
+def _get_max_background_delegations() -> int:
+    """delegation.max_background_delegations > DELEGATION_MAX_BACKGROUND_DELEGATIONS env > 40 (floor 1, no ceiling).
+    The most background delegation calls (pool slots) running at once across all chats of the gateway. At the limit a
+    new async dispatch is REJECTED (not queued) so a runaway model can't pile up unbounded background work; the caller
+    then runs the children inside its own turn (last resort). It no longer follows
+    ``delegation.max_concurrent_children``, which now only bounds the children of ONE call. A leftover
+    ``delegation.max_async_children`` key is ignored with a one-time warning."""
     if _load_config().get("max_async_children") is not None:
         _warn_once(
             "_LEGACY_MAX_ASYNC_WARNED", "delegation.max_async_children is deprecated and ignored; "
-            "delegation.max_concurrent_children now caps background "
-            "delegations too. Remove the stale key from config.yaml.",
+            "delegation.max_background_delegations caps background delegations. "
+            "Remove the stale key from config.yaml.",
         )
-    return _get_max_concurrent_children()
+    return _knob(
+        "max_background_delegations", "DELEGATION_MAX_BACKGROUND_DELEGATIONS", lambda v: max(1, int(v)),
+        _DEFAULT_MAX_BACKGROUND_DELEGATIONS,
+        f"delegation.max_background_delegations=%r is not a valid integer; using default {_DEFAULT_MAX_BACKGROUND_DELEGATIONS}",
+    )
+
+# Old name, kept so callers (and tests) that still import it follow the new setting.
+_get_max_async_children = _get_max_background_delegations
 
 def _parse_timeout(raw: Any) -> Optional[float]:
     """Seconds → None (<= 0 disables) or max(30, value). Raises on non-numeric."""
