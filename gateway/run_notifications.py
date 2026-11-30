@@ -70,6 +70,9 @@ _SELF_CLEARING_STORAGE_CAUSES = frozenset({"compression", "compression_closed", 
 # Process-watcher retries of a refused completion: ~5 min at the default 5 s check interval.
 _MAX_COMPLETION_INJECTION_ATTEMPTS = 8
 _COMPLETION_INJECTION_RETRY_MAX_DELAY = 60
+# How long one watcher pass waits for the deliveries it just started before it moves on and leaves the slow ones
+# (a wake turn runs for minutes) to finish by themselves (INFRA-1964).
+_DELIVERY_PASS_GRACE_SECONDS = 0.5
 # A delivery refused because its session stays busy is deferred without spending an attempt (so a long turn cannot
 # drop it). It is never dropped for that: after this long or this many refusals one line is logged (gateway.log) and
 # the result keeps waiting for the turn to end. 6 h is far past any real turn.
@@ -1914,6 +1917,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
         waits for them when it stops (``_finish_async_delegation_tasks``)."""
         tasks = self.__dict__.setdefault("_async_delegation_tasks", {})
         task_groups = self.__dict__.setdefault("_async_delegation_task_groups", {})
+        started: list[asyncio.Task] = []
         for key, group in groups.items():
             chat_key = str(group[0].get("parent_session_id") or group[0].get("session_key") or "") or key
             running = tasks.get(chat_key)
@@ -1927,6 +1931,15 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             tasks[chat_key] = task
             task_groups[chat_key] = group
             task.add_done_callback(lambda t, k=chat_key: tasks.get(k) is t and (tasks.pop(k, None), task_groups.pop(k, None)))
+            started.append(task)
+        if started:
+            # A delivery that is quick (a delivery row, a refusal) ends inside this pass, as it always did; one
+            # that is still running after the grace (a wake turn) carries on by itself while the watcher moves on.
+            try:
+                await asyncio.wait(started, timeout=_DELIVERY_PASS_GRACE_SECONDS)
+            except asyncio.CancelledError:
+                await self._finish_async_delegation_tasks(cancel=True)
+                raise
 
     async def _deliver_async_delegation_group_task(self, group: list[dict], _pr) -> None:
         """One chat's delivery: a refused or failed group goes back on the queue."""

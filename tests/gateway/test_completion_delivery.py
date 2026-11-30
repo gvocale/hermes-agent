@@ -99,6 +99,9 @@ def _stop_after_sleeps(monkeypatch, runner, count, *, minutes_apart=False):
     """``minutes_apart``: each watcher tick is a minute later, so a refused retry's backoff is due."""
     sleep_calls = 0
     clock = install_module_clock(monkeypatch, run_notifications) if minutes_apart else None
+    # A watcher pass normally leaves a slow delivery (a wake turn) running and moves on (INFRA-1964); these tests
+    # count passes, so a pass here waits for the delivery it started.
+    monkeypatch.setattr(run_notifications, "_DELIVERY_PASS_GRACE_SECONDS", 600.0)
 
     async def _bounded_sleep(_delay):
         nonlocal sleep_calls
