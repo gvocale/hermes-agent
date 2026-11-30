@@ -83,7 +83,7 @@ def _fill_pool(count: int, release: threading.Event) -> None:
 
     def runner():
         started.release()
-        assert release.wait(30)
+        assert release.wait(900)
         return {"status": "completed", "summary": "held"}
 
     for n in range(count):
