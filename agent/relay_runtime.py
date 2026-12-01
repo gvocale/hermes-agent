@@ -1244,13 +1244,28 @@ class RelaySessionCoordinator:
 SESSION_COORDINATOR = RelaySessionCoordinator()
 
 
+_INSTRUMENTATION_SUSPENDED = contextvars.ContextVar("hermes_relay_instrumentation_suspended", default=False)
+
+
+@contextlib.contextmanager
+def suspend_instrumentation():
+    """Keep detached work off the foreground turn's physical Relay stack."""
+    token = _INSTRUMENTATION_SUSPENDED.set(True)
+    try:
+        yield
+    finally:
+        _INSTRUMENTATION_SUSPENDED.reset(token)
+
+
 def current_turn() -> RelayTurnContext | None:
     """Return the turn context inherited by current async and thread work."""
-    return _CURRENT_TURN.get()
+    return None if _INSTRUMENTATION_SUSPENDED.get() else _CURRENT_TURN.get()
 
 
 def relay_instrumentation_enabled() -> bool:
     """Return whether this inherited turn may create Relay instrumentation."""
+    if _INSTRUMENTATION_SUSPENDED.get():
+        return False
     turn = current_turn()
     return turn is None or (turn.relay_enabled and not turn.closed)
 

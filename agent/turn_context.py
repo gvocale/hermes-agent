@@ -21,7 +21,7 @@ from agent.conversation_compression import recover_rotated_compression_session
 from agent.iteration_budget import IterationBudget
 from agent.memory_context import build_memory_context_block, sanitize_context
 from agent.memory_provider import is_trivial_prompt
-from session_rules.turns import flatten_message_text
+from session_rules.turns import flatten_message_text, is_background_notice_row
 from agent.lsp.deferred import forward_to_agent as forward_lsp_verdicts
 from agent.plugin_live_notes import pop_plugin_notices
 from agent.skills_index_delta import stage_skills_index_note
@@ -812,7 +812,11 @@ def _hydrate_from_history(agent: Any, conversation_history: Optional[list[Any]])
         if prior_user_turns > 0:
             agent._user_turn_count = prior_user_turns
             if agent._memory_nudge_interval > 0 and agent._turns_since_memory == 0:
-                agent._turns_since_memory = prior_user_turns % agent._memory_nudge_interval
+                prior_human_turns = sum(
+                    1 for message in conversation_history
+                    if message.get("role") == "user" and not is_background_notice_row(message)
+                )
+                agent._turns_since_memory = prior_human_turns % agent._memory_nudge_interval
 
 
 def _tick_memory_nudge(agent: Any) -> bool:
@@ -1315,7 +1319,8 @@ def build_turn_context(
 
     # Preserve the original user message (no nudge injection).
     original_user_message = persist_user_message if persist_user_message is not None else user_message
-    should_review_memory = _tick_memory_nudge(agent)
+    automated_completion = is_background_notice_row({"role": "user", "content": original_user_message})
+    should_review_memory = not automated_completion and _tick_memory_nudge(agent)
     _emit_reaction(agent, original_user_message, persist_user_display_kind)
 
     if not agent.quiet_mode:

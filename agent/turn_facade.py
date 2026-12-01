@@ -7,7 +7,7 @@ MRO unchanged.
 """
 import logging
 import uuid
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from typing import Any, Dict, Generator, List, Optional
 
 from agent.lazy_forward import forward as _forward
@@ -75,6 +75,7 @@ class TurnFacadeMixin:
             if task_context["platform"] == "subagent"
             else ""
         )
+        detached_review = getattr(self, "_turn_origin", None) == "background_review"
         relay_lease = relay_turn = lease = None
         # Scope tokens start None: early returns leave the try before the set_*() calls and
         # the finally resets each one unconditionally.
@@ -102,36 +103,40 @@ class TurnFacadeMixin:
             lease = admission.lease
             conversation_history = admission.conversation_history
 
-            relay_session_cwd, relay_turn_cwd = resolve_relay_scope_cwds(
-                self,
-                effective_task_id,
-                task_context["session_id"],
-                task_context["platform"],
-            )
-            relay_lease = relay_runtime.SESSION_COORDINATOR.acquire_conversation(
-                profile_key=relay_runtime.current_profile_key(),
-                session_id=task_context["session_id"], platform=task_context["platform"],
-                parent_session_id=relay_parent_session_id,
-                model=str(getattr(self, "model", None) or ""),
-                session_cwd=relay_session_cwd,
-                turn_cwd=relay_turn_cwd,
-            )
-            relay_turn_kwargs: dict[str, Any] = {
-                "turn_id": relay_turn_id,
-                "task_id": effective_task_id,
-            }
-            if relay_metadata:
-                relay_turn_kwargs["metadata"] = relay_metadata
-            relay_turn = relay_runtime.SESSION_COORDINATOR.begin_turn(
-                relay_lease, **relay_turn_kwargs
-            )
-            # Minimal relay-runtime shims may lack the opt-out flag: default enabled.
-            if getattr(relay_turn, "relay_enabled", True):
-                start_task_run(
-                    **task_context,
-                    parent_session_id=getattr(self, "_parent_session_id", None) or "",
+            # A detached skill review shares the chat ID for prompt caching, but its
+            # usage is recorded separately. Holding the chat's relay stack here would
+            # leave a real turn (including a completion wake) untracked if they overlap.
+            if not detached_review:
+                relay_session_cwd, relay_turn_cwd = resolve_relay_scope_cwds(
+                    self,
+                    effective_task_id,
+                    task_context["session_id"],
+                    task_context["platform"],
                 )
-                task_started = True
+                relay_lease = relay_runtime.SESSION_COORDINATOR.acquire_conversation(
+                    profile_key=relay_runtime.current_profile_key(),
+                    session_id=task_context["session_id"], platform=task_context["platform"],
+                    parent_session_id=relay_parent_session_id,
+                    model=str(getattr(self, "model", None) or ""),
+                    session_cwd=relay_session_cwd,
+                    turn_cwd=relay_turn_cwd,
+                )
+                relay_turn_kwargs: dict[str, Any] = {
+                    "turn_id": relay_turn_id,
+                    "task_id": effective_task_id,
+                }
+                if relay_metadata:
+                    relay_turn_kwargs["metadata"] = relay_metadata
+                relay_turn = relay_runtime.SESSION_COORDINATOR.begin_turn(
+                    relay_lease, **relay_turn_kwargs
+                )
+                # Minimal relay-runtime shims may lack the opt-out flag: default enabled.
+                if getattr(relay_turn, "relay_enabled", True):
+                    start_task_run(
+                        **task_context,
+                        parent_session_id=getattr(self, "_parent_session_id", None) or "",
+                    )
+                    task_started = True
             # Ambient Nous Portal tagging: every LLM call in this turn (loop, compression,
             # vision, MoA, review forks) inherits `conversation=<root>`; host-declared
             # affinity scope falls back to it; accounting handles route aux usage to the session.
@@ -147,7 +152,8 @@ class TurnFacadeMixin:
 
             # Keep the ContextVar scope local (agent tokens may be observed from another thread).
             # A host that owns this thread (Hermes Console) may cancel the turn cross-thread.
-            with bind_subagent_parent(self), scoped_runtime_main({}), track_in_interrupt_scope(self):
+            relay_scope = relay_runtime.suspend_instrumentation() if detached_review else nullcontext()
+            with relay_scope, bind_subagent_parent(self), scoped_runtime_main({}), track_in_interrupt_scope(self):
                 try:
                     if lease is not None:
                         lease.start()
@@ -173,7 +179,8 @@ class TurnFacadeMixin:
                 else "failed" if terminal.get("failed") is True
                 else "success"
             )
-            relay_runtime.SESSION_COORDINATOR.finish_logical_calls(relay_turn, outcome=relay_outcome)
+            if relay_turn is not None:
+                relay_runtime.SESSION_COORDINATOR.finish_logical_calls(relay_turn, outcome=relay_outcome)
             if task_started:
                 task_finished = True
                 finish_task_run(**task_context, result=result)
