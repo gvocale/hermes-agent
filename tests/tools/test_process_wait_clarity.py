@@ -34,6 +34,15 @@ class TestWaitTimeoutClarity:
         finally:
             registry.kill_process(sid)
 
+    def test_long_process_wait_is_bounded_without_shortening_terminal_commands(self, monkeypatch):
+        from tools.process_registry_wait import max_wait_timeout, process_deadline_floor
+
+        monkeypatch.setenv("TERMINAL_TIMEOUT", "180")
+        assert max_wait_timeout() == 15
+        assert process_deadline_floor({"action": "wait", "timeout": 180}) == 15
+        assert process_deadline_floor({"action": "wait", "timeout": 3}) == 3
+        assert process_deadline_floor({"action": "poll"}) is None
+
     def test_exited_process_unaffected(self, registry):
         session = registry.spawn_local("true", cwd="/tmp", task_id="t-waitclar")
         r = registry.wait(session.id, timeout=10)

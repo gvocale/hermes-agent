@@ -3046,6 +3046,28 @@ class TestRunConversation:
         agent.compression_enabled = False
         agent.save_trajectories = False
 
+    def test_detached_review_leaves_chat_relay_instrumentation_to_foreground(self, agent):
+        from agent import relay_runtime
+
+        def review_loop(*args, **kwargs):
+            assert not relay_runtime.relay_instrumentation_enabled()
+            assert relay_runtime.resolve_execution_context(agent.session_id) == (None, None, None)
+            return {"final_response": "reviewed"}
+
+        agent._turn_origin = "background_review"
+        agent._persist_disabled = True
+        coordinator = MagicMock()
+        with (
+            patch.object(relay_runtime, "SESSION_COORDINATOR", coordinator),
+            patch("agent.conversation_loop.run_conversation", side_effect=review_loop),
+            patch("hermes_cli.observability.relay_shared_metrics.start_task_run") as start_task_run,
+        ):
+            assert agent.run_conversation("Review the chat") == {"final_response": "reviewed"}
+        coordinator.acquire_conversation.assert_not_called()
+        coordinator.begin_turn.assert_not_called()
+        start_task_run.assert_not_called()
+        assert relay_runtime.relay_instrumentation_enabled()
+
     def test_task_start_failure_closes_relay_turn_and_lease(self, agent):
         relay_lease = SimpleNamespace(
             parent_session_id="",
@@ -3089,6 +3111,31 @@ class TestRunConversation:
         )
         coordinator.release_conversation.assert_called_once_with(relay_lease)
         assert agent._relay_pending_turn_id is None
+
+    @pytest.mark.parametrize("automated", [False, True])
+    def test_background_reviews_are_deferred_until_human_turn(self, agent, automated):
+        from session_rules.turns import with_automated_notice
+
+        self._setup_agent(agent)
+        agent.client.chat.completions.create.return_value = _mock_response(
+            content="Final answer", finish_reason="stop",
+        )
+        message = "Please review the repair"
+        if automated:
+            message = with_automated_notice("[ASYNC DELEGATION BATCH COMPLETE] Review finished")
+        with (
+            patch("agent.turn_context._tick_memory_nudge", return_value=True) as memory_nudge,
+            patch("agent.turn_finalizer.skill_review_due", return_value=True),
+            patch.object(agent, "_spawn_background_review") as review,
+        ):
+            assert agent.run_conversation(message)["final_response"] == "Final answer"
+        if automated:
+            memory_nudge.assert_not_called()
+            review.assert_not_called()
+        else:
+            memory_nudge.assert_called_once_with(agent)
+            assert review.call_args.kwargs["review_memory"] is True
+            assert review.call_args.kwargs["review_skills"] is True
 
     def test_stop_finish_reason_returns_response(self, agent):
         self._setup_agent(agent)

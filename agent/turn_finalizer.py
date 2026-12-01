@@ -17,7 +17,7 @@ from agent.delegation_context import is_dispatcher_owned_worker_context
 from agent.interrupt_control import interrupted_during_api_call_reason
 from agent.turn_failure_copy import exit_reason_failure, stamp_failure
 from agent.context_compressor import _DB_PERSISTED_MARKER
-from session_rules.turns import flatten_message_text
+from session_rules.turns import flatten_message_text, is_background_notice_row
 from agent.message_metadata import append_message, stamp_message_timestamp
 from agent.message_sanitization import _sanitize_surrogates
 from agent.review_signals import build_review_signals, skill_review_due
@@ -783,7 +783,10 @@ def finalize_turn(
 
     # Skill trigger: decided ONCE, from the tool iterations THIS turn used, before post_llm_call so
     # the hook's review_signals and the review spawn below agree.
-    _should_review_skills = skill_review_due(agent)
+    # Automated completions can arrive in a chain. Defer review until the next
+    # human turn so each continuation doesn't start another auxiliary model run.
+    automated_completion = is_background_notice_row({"role": "user", "content": original_user_message})
+    _should_review_skills = not automated_completion and skill_review_due(agent)
     _platform = getattr(agent, "platform", None) or ""
     _response_transformed = False
     _pre_transform_response = None

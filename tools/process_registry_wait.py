@@ -8,17 +8,20 @@ instead of cutting the wait short (see ``ToolEntry.deadline_floor``).
 import os
 
 
+_MAX_PROCESS_WAIT_SECONDS = 15
+
+
 def max_wait_timeout() -> int:
-    """``TERMINAL_TIMEOUT``: the default wait, and the cap on a requested one."""
+    """Cap one model wait independently of the foreground terminal timeout."""
     try:
-        return int(os.getenv("TERMINAL_TIMEOUT", "180"))
-    except (ValueError, TypeError):
-        return 180
+        terminal_timeout = int(os.getenv("TERMINAL_TIMEOUT", str(_MAX_PROCESS_WAIT_SECONDS)))
+    except ValueError:
+        return _MAX_PROCESS_WAIT_SECONDS
+    return min(max(1, terminal_timeout), _MAX_PROCESS_WAIT_SECONDS)
 
 
 def process_deadline_floor(args: dict) -> float | None:
-    """Only ``wait`` blocks; it mirrors :meth:`ProcessRegistry.wait` — the requested window
-    clamped by ``TERMINAL_TIMEOUT``, or that default when none was requested."""
+    """Leave enough time for the registry's bounded wait to return its result."""
     if args.get("action") != "wait":
         return None
     max_timeout = float(max_wait_timeout())

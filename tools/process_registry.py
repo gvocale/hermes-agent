@@ -2045,7 +2045,7 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
     def wait(self, session_id: str, timeout: int | None = None) -> dict:
         """Block until the process exits, the timeout elapses, the user interrupts, or a
         mid-turn user message (steer/redirect → ``request_yield``) releases the wait.
-        ``timeout`` defaults to (and is clamped by) TERMINAL_TIMEOUT. Returns a dict
+        ``timeout`` defaults to (and is clamped by) the process wait limit. Returns a dict
         with status exited|timeout|interrupted|not_found|error and an output snapshot."""
         from tools.interrupt import consume_yield as _consume_yield, is_interrupted as _is_interrupted
 
@@ -2058,7 +2058,7 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         effective_timeout = timeout or max_timeout
         if timeout and timeout > max_timeout:
             effective_timeout = max_timeout
-            timeout_note = f"Requested wait of {timeout}s was clamped to configured limit of {max_timeout}s"
+            timeout_note = f"Requested wait of {timeout}s was clamped to process wait limit of {max_timeout}s"
         session = self.get(session_id)
         if session is None:
             return _not_found(session_id)
