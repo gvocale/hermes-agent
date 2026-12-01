@@ -94,7 +94,7 @@ def test_a_child_that_keeps_hitting_the_limit_is_resumed_at_most_twice_and_says_
     parent._current_task_id = "parent-task"
     record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
     with patch("run_agent.AIAgent", side_effect=model):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "read_only_auto_resume": True}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "transcript_only_auto_resume": True}], background=True, parent_agent=parent))
         assert "delegation_id" in out, out
         first = _settled(out["delegation_id"])
         sid = out["subagent_ids"][0]
@@ -129,7 +129,7 @@ def test_the_parent_wins_a_child_is_not_resumed_once_its_parent_moved_on(tmp_pat
     record_session_cwd("parent-task", str(repo))
     limited, fine = _AlwaysLimited(), _ScriptedModel()
     with patch("run_agent.AIAgent", side_effect=limited):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "read_only_auto_resume": True}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "transcript_only_auto_resume": True}], background=True, parent_agent=parent))
         _settled(out["delegation_id"])
         sid = out["subagent_ids"][0]
     with patch("run_agent.AIAgent", side_effect=fine):
@@ -165,7 +165,7 @@ def test_stop_on_a_waiting_child_dismisses_it_and_releases_its_pin(tmp_path):
     parent._current_task_id = "parent-task"
     record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
     with patch("run_agent.AIAgent", side_effect=_AlwaysLimited()):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "read_only_auto_resume": True}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "transcript_only_auto_resume": True}], background=True, parent_agent=parent))
         _settled(out["delegation_id"])
         sid = out["subagent_ids"][0]
         stopped = json.loads(delegate_task(action="stop", subagent_id=sid, parent_agent=parent))

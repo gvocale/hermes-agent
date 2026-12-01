@@ -30,7 +30,7 @@ def _limited_child_of_session(tmp_path):
                               session_id=parent.session_id)
     try:
         with patch("run_agent.AIAgent", side_effect=model):
-            out = json.loads(delegate_task(tasks=[{"goal": "task on the session's route", "read_only_auto_resume": True}], background=True,
+            out = json.loads(delegate_task(tasks=[{"goal": "task on the session's route", "transcript_only_auto_resume": True}], background=True,
                                            parent_agent=parent))
             _settled(out["delegation_id"])
     finally:

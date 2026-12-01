@@ -18,7 +18,7 @@ def test_parent_action_after_scheduler_verdict(tmp_path, action):
     record_session_cwd('parent-task', str(_repo(tmp_path, 'repo')))
     limited = _AlwaysLimited()
     with patch('run_agent.AIAgent', side_effect=limited):
-        out = json.loads(delegate_task(tasks=[{'goal': 'original task', 'read_only_auto_resume': True}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{'goal': 'original task', 'transcript_only_auto_resume': True}], background=True, parent_agent=parent))
         _settled(out['delegation_id'])
     sid = out['subagent_ids'][0]
     start = _scheduler(parent, dispatched)
@@ -56,7 +56,7 @@ def _limited_child(tmp_path, parent):
     parent._current_task_id = 'parent-task'
     record_session_cwd('parent-task', str(_repo(tmp_path, 'repo')))
     with patch('run_agent.AIAgent', side_effect=_AlwaysLimited()):
-        out = json.loads(delegate_task(tasks=[{'goal': 'write the parser', 'read_only_auto_resume': True}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{'goal': 'write the parser', 'transcript_only_auto_resume': True}], background=True, parent_agent=parent))
         first = _settled(out['delegation_id'])
     return out['subagent_ids'][0], first
 

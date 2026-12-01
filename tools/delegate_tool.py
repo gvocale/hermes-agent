@@ -539,10 +539,12 @@ def _build_children(
             return [], str(exc)
         # Only the in-process Hermes loop is covered by the dispatch guard.
         # Other runtimes may execute tools outside it and remain manual-only.
-        requested_readonly = t.get("read_only_auto_resume") is True
-        if requested_readonly and getattr(child, "api_mode", None) in ("chat_completions", "codex_responses"):
-            child._delegate_readonly_policy = 1
-            child._delegate_resume["read_only_resume_policy"] = 1
+        requested_readonly = t.get("transcript_only_auto_resume") is True
+        if requested_readonly and getattr(child, "api_mode", None) == "chat_completions":
+            child._delegate_transcript_only_policy = "v1"
+            child._delegate_resume["transcript_only_resume_policy"] = "v1"
+            child.tools = []
+            child.valid_tool_names = set()
         pin_child_service_tier(child, route.creds)
         if isinstance(getattr(child, "_delegate_resume", None), dict):
             child._delegate_resume["route"] = route
@@ -877,7 +879,7 @@ DELEGATE_TASK_SCHEMA = {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "read_only_auto_resume": _p(
+                        "transcript_only_auto_resume": _p(
                             "boolean", "Opt into read-only tool enforcement for this worker and eligible automatic resume."
                         ),
                         "goal": _p(

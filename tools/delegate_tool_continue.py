@@ -183,7 +183,7 @@ def _start(
         err = _oneshot_spawn_budget(parent_agent, 1)
         if err:
             return None, err
-        task_list = [{"goal": message, "read_only_auto_resume": spec.get("read_only_resume_policy") == 1}]  # preserve policy on every continue
+        task_list = [{"goal": message, "transcript_only_auto_resume": spec.get("transcript_only_resume_policy") == "v1"}]  # preserve policy on every continue
         live_home = _parent_live_home(parent_agent)
         live_id, writers, paths = create_live_transcripts(
             task_list, None, model=spec.get("model"), provider=route.creds.get("provider"), home=live_home,
@@ -191,7 +191,7 @@ def _start(
         origin = _capture_origin()  # before the build: child construction clobbers the session-id binding
         children, err = _build_children(
             [{"goal": spec["goal"], "context": spec.get("context"),
-              "read_only_auto_resume": spec.get("read_only_resume_policy") == 1}], [None], [route], top_role="leaf",
+              "transcript_only_auto_resume": spec.get("transcript_only_resume_policy") == "v1"}], [None], [route], top_role="leaf",
             max_iterations=delegate_tool_config._load_config().get("max_iterations", DEFAULT_MAX_ITERATIONS), parent_agent=parent_agent,
             live_deleg_id=live_id, live_writers=writers,
             rebuild=[{"toolsets": spec.get("toolsets") or None, "model": spec.get("model") or route.creds["model"],
@@ -199,7 +199,7 @@ def _start(
         )
         if err:
             return None, err
-        if run_origin == "auto" and getattr(children[0][2], "_delegate_readonly_policy", None) != 1:
+        if run_origin == "auto" and getattr(children[0][2], "_delegate_transcript_only_policy", None) != "v1":
             from tools.delegate_tool_child_run import _close_child, _detach_child
             _detach_child(parent_agent, children[0][2])
             _close_child(children[0][2], "Failed to close unsupported automatic continue")

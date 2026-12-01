@@ -43,7 +43,7 @@ from agent.provider_base import ProviderBase
 #: refused at schema-build time: plugins add parameters, they never redefine core ones, and the
 #: raw route fields (``provider``/``model``/``base_url``/``api_key``) never become model-facing.
 RESERVED_TASK_PARAMETERS = frozenset({
-    "goal", "context", "index", "output_schema", "images", "group", "role", "toolsets", "read_only_auto_resume",
+    "goal", "context", "index", "output_schema", "images", "group", "role", "toolsets", "transcript_only_auto_resume",
     "acp_command", "acp_args", "provider", "model", "base_url", "api_key", "api_mode",
 })
 

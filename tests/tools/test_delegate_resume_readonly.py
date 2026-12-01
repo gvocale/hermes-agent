@@ -18,6 +18,12 @@ def test_legacy_promised_worker_is_blocked_before_dispatch():
     assert _blocked({"auto_promised": True}) is not None
 
 
+def test_transcript_worker_refuses_even_search_files():
+    from types import SimpleNamespace
+    from agent.delegation_readonly_policy import refusal
+    assert refusal(SimpleNamespace(_delegate_transcript_only_policy="v1"), "search_files") is not None
+
+
 def test_readonly_worker_refuses_shell_before_dispatch(monkeypatch):
     from types import SimpleNamespace
     from agent import tool_executor as executor
@@ -28,7 +34,7 @@ def test_readonly_worker_refuses_shell_before_dispatch(monkeypatch):
     monkeypatch.setattr(executor, "_blocked_tool_result", lambda *args, **kwargs: "blocked")
     monkeypatch.setattr(executor, "_begin_tool_execution", lambda *args: None)
     monkeypatch.setattr(executor, "_run_with_activity_heartbeat", lambda agent, name, fn: fn())
-    agent = SimpleNamespace(tool_progress_callback=None, _delegate_readonly_policy=1,
+    agent = SimpleNamespace(tool_progress_callback=None, _delegate_transcript_only_policy="v1",
                             _tool_guardrails=SimpleNamespace(before_call=lambda *args: SimpleNamespace(allows_execution=True)))
     state = executor._ManagedToolResult(None, {}, [], False, False)
     ref = executor._ToolCallRef("terminal", {"command": "touch forbidden"}, "task", "call", [])

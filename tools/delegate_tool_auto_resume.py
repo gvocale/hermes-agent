@@ -95,7 +95,7 @@ def promise(record: dict[str, Any]) -> Optional[dict[str, Any]]:
     "attempt": n}``, or None when this record will not be resumed automatically."""
     if not enabled() or not _scheduler_runs():
         return None
-    if record.get("read_only_resume_policy") != 1:
+    if record.get("transcript_only_resume_policy") != "v1":
         return None
     if record.get("resume_mode") == AUTO_AT and isinstance(record.get("next_attempt_at"), (int, float)):
         auto: dict[str, Any] = {"at": float(record["next_attempt_at"])}
@@ -262,7 +262,7 @@ def _due(record: dict[str, Any], now: float) -> bool:
 
 def _blocked(record: dict[str, Any]) -> Optional[str]:
     """A permanent reason this record is never run automatically, else None."""
-    if record.get("read_only_resume_policy") != 1:
+    if record.get("transcript_only_resume_policy") != "v1":
         return "its earlier execution has no verified read-only policy; manual review required"
     if record.get("auto_off"):
         return f"not resumed automatically: {record['auto_off']}"
