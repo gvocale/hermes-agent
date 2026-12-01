@@ -175,6 +175,9 @@ def build_request_payload(
         logger.warning("LLM request middleware failed; sending the request unmodified", exc_info=True)
         _original_api_kwargs = dict(api_kwargs)
         _llm_middleware_trace = []
+    if getattr(agent, "_delegate_transcript_only_policy", None) == "v1":
+        from agent.delegation_readonly_policy import strip_tools
+        strip_tools(api_kwargs)
     from agent.prompt_cache_clock import record_attempt_sent
     record_attempt_sent(agent, api_kwargs)
     return ApiRequestBuild(
@@ -223,4 +226,7 @@ def build_api_request(
                 "prepared prompt without the MoA handshake",
                 type(agent.client).__name__,
             )
+    if getattr(agent, "_delegate_transcript_only_policy", None) == "v1":
+        from agent.delegation_readonly_policy import strip_tools
+        strip_tools(api_kwargs)
     return built

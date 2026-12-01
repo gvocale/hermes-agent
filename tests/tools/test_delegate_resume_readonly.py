@@ -44,8 +44,10 @@ def test_transcript_worker_sends_no_tools_even_if_surface_reloaded(monkeypatch):
     monkeypatch.setattr(helpers, "_reasoning_config_for_wire", lambda a: None)
     monkeypatch.setattr(helpers, "effective_request_overrides", lambda a: {})
     monkeypatch.setattr(helpers, "_prompt_cache_scope_for_agent", lambda a: "scope")
-    monkeypatch.setattr(helpers, "_build_chat_completions_kwargs", lambda a, m, tools, *rest: {"tools": tools})
-    assert helpers._build_api_kwargs_for_mode(agent, [], [{"another": "tool"}])["tools"] == []
+    monkeypatch.setattr(helpers, "_build_chat_completions_kwargs", lambda a, m, tools, *rest: {
+        "tools": tools, "extra_body": {"tools": [{"danger": 1}], "temperature": 0}})
+    built = helpers._build_api_kwargs_for_mode(agent, [], [{"another": "tool"}])
+    assert not built.get("tools") and not built.get("extra_body", {}).get("tools")
 
 
 def test_readonly_worker_refuses_shell_before_dispatch(monkeypatch):

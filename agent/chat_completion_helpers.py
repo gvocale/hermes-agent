@@ -1517,7 +1517,11 @@ def _build_api_kwargs_for_mode(agent, api_messages: list, tools_for_api: list | 
     # (memoized on the agent); anthropic/bedrock above don't use it.
     cache_scope_id = _prompt_cache_scope_for_agent(agent)
     builder = _build_codex_kwargs if agent.api_mode == "codex_responses" else _build_chat_completions_kwargs
-    return builder(agent, api_messages, tools_for_api, reasoning_config, request_overrides, cache_scope_id)
+    kwargs = builder(agent, api_messages, tools_for_api, reasoning_config, request_overrides, cache_scope_id)
+    if getattr(agent, "_delegate_transcript_only_policy", None) == "v1":
+        from agent.delegation_readonly_policy import strip_tools
+        strip_tools(kwargs)
+    return kwargs
 
 
 def _model_dump_safe(obj):
