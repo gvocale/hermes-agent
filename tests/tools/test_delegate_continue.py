@@ -51,7 +51,8 @@ class _ScriptedModel:
         def run_conversation(user_message, conversation_history=None, **_):
             from tests.fixtures.storage_seed import seed_messages, seed_session
             self.turns.append({"session_id": child.session_id, "message": user_message,
-                               "history": conversation_history, "home": str(get_hermes_home())})
+                               "history": conversation_history, "home": str(get_hermes_home()),
+                               "tools": child.tools})
             seed_session(db, child.session_id, "subagent", parent_session_id=kw.get("parent_session_id"))
             reply = f"done: {user_message}"
             seed_messages(db, child.session_id, {"role": "user", "content": user_message},

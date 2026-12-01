@@ -105,6 +105,7 @@ def test_a_child_that_keeps_hitting_the_limit_is_resumed_at_most_twice_and_says_
             if len(dispatched) > before:
                 last = _settled(dispatched[-1])
     assert len(dispatched) == MAX_AUTO_ATTEMPTS, _db_rows(parent).get(sid)  # every attempt hit the limit again
+    assert all(turn["tools"] == [] for turn in model.turns)  # initial and every resumed run
     assert len(model.turns) == 1 + MAX_AUTO_ATTEMPTS and {t["session_id"] for t in model.turns} == {
         model.turns[0]["session_id"]}  # always the child's own conversation
     assert "auto_resume" not in last["results"][0]  # the last stop no longer promises a resume

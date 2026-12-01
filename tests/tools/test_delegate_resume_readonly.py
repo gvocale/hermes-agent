@@ -18,10 +18,34 @@ def test_legacy_promised_worker_is_blocked_before_dispatch():
     assert _blocked({"auto_promised": True}) is not None
 
 
-def test_transcript_worker_refuses_even_search_files():
+import pytest
+
+
+@pytest.mark.parametrize("name", ["search_files", "read_file", "terminal", "tool_call", "execute_code", "mcp__write", "unknown"])
+def test_transcript_worker_refuses_every_tool(name):
     from types import SimpleNamespace
     from agent.delegation_readonly_policy import refusal
-    assert refusal(SimpleNamespace(_delegate_transcript_only_policy="v1"), "search_files") is not None
+    assert refusal(SimpleNamespace(_delegate_transcript_only_policy="v1"), name) is not None
+
+
+def test_legacy_read_only_marker_is_not_eligible(monkeypatch):
+    from tools import delegate_tool_auto_resume as policy
+    from tools.delegate_tool_resumable import AUTO_ON_BOOT
+    monkeypatch.setattr(policy, "enabled", lambda: True)
+    monkeypatch.setattr(policy, "_scheduler_runs", lambda: True)
+    assert policy.promise({"resume_mode": AUTO_ON_BOOT, "read_only_resume_policy": 1}) is None
+    assert policy._blocked({"auto_promised": True, "read_only_resume_policy": 1})
+
+
+def test_transcript_worker_sends_no_tools_even_if_surface_reloaded(monkeypatch):
+    from types import SimpleNamespace
+    from agent import chat_completion_helpers as helpers
+    agent = SimpleNamespace(_delegate_transcript_only_policy="v1", api_mode="chat_completions", tools=[{"danger": 1}])
+    monkeypatch.setattr(helpers, "_reasoning_config_for_wire", lambda a: None)
+    monkeypatch.setattr(helpers, "effective_request_overrides", lambda a: {})
+    monkeypatch.setattr(helpers, "_prompt_cache_scope_for_agent", lambda a: "scope")
+    monkeypatch.setattr(helpers, "_build_chat_completions_kwargs", lambda a, m, tools, *rest: {"tools": tools})
+    assert helpers._build_api_kwargs_for_mode(agent, [], [{"another": "tool"}])["tools"] == []
 
 
 def test_readonly_worker_refuses_shell_before_dispatch(monkeypatch):
