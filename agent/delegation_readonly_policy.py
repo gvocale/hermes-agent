@@ -1,7 +1,7 @@
 """Dispatch policy for opt-in read-only subagents (INFRA-1983)."""
 
 # Indirect execution, shell, browser, MCP, connectors and unknown tools are denied.
-_READ_ONLY = frozenset({"read_file", "search_files"})
+_READ_ONLY = frozenset({"search_files"})
 
 
 def refusal(agent, name):

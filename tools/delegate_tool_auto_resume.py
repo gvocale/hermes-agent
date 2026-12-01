@@ -140,8 +140,8 @@ def notice_line(sid: str, auto: dict[str, Any]) -> str:
 
 
 def gave_up_line(sid: str, reason: str) -> str:
-    return (f"Automatic resume of subagent {sid} {reason}. It is still continuable by hand: "
-            f"delegate_task(action='continue', subagent_id='{sid}', message=...), or re-dispatch the task.")
+    return (f"Automatic resume of subagent {sid} {reason}. Manual review is required before any continuation; "
+            "do not repeat its work until its effects are established.")
 
 
 def boot_notice(sids: list[str], records: dict[str, dict[str, Any]]) -> tuple[str, list[str]]:
