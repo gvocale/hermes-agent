@@ -43,7 +43,7 @@ def _silent_stop(tmp_path, parent):
     parent._current_task_id = "parent-task"
     record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
     with patch("run_agent.AIAgent", side_effect=_AlwaysLimited()):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser"}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "read_only_auto_resume": True}], background=True, parent_agent=parent))
         wait_until(lambda: (_ledger(parent, out["delegation_id"]) or ("running",))[0] != "running",
                    what="the unit to finish")
     return out["subagent_ids"][0], out["delegation_id"]
@@ -198,7 +198,7 @@ def test_a_mixed_batch_reports_each_child_once_and_no_early_failure_for_the_wait
     _enable(independent_completions=False, worktree_isolation=False, max_concurrent_children=3)
     parent = _parent()
     with patch("run_agent.AIAgent", side_effect=_LimitedWhenSlow()):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser"}, {"goal": "slow: write the tests"}],
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "read_only_auto_resume": True}, {"goal": "slow: write the tests", "read_only_auto_resume": True}],
                                        background=True, parent_agent=parent))
         wait_until(lambda: (_ledger(parent, out["delegation_id"]) or ("running",))[0] != "running", what="the unit")
     first = _events(out["delegation_id"])

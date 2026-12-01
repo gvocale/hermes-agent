@@ -290,7 +290,8 @@ def record_start(run: Any) -> None:
     # Who started this run: a parent's spawn, a parent's continue (no automatic resume after it), the scheduler.
     origin = getattr(child, "_delegate_run_origin", None)
     origin = origin if origin in ("continue", "auto") else "spawn"
-    auto = {"auto_attempts": int(earlier.get("auto_attempts") or 0), "auto_off": earlier.get("auto_off")
+    auto = {"read_only_resume_policy": spec.get("read_only_resume_policy"),
+            "auto_attempts": int(earlier.get("auto_attempts") or 0), "auto_off": earlier.get("auto_off")
             or ("the parent continued it itself" if origin == "continue" else None),
             # The automatic-resume deadline counts from the FIRST stop, across every resumed run.
             "auto_first_stopped_at": earlier.get("auto_first_stopped_at")}
