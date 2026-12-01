@@ -156,6 +156,26 @@ def test_the_parent_wins_a_child_is_not_resumed_once_its_parent_moved_on(tmp_pat
     assert record["auto_note"]
 
 
+def test_unsupported_runtime_opt_in_does_not_promise_resume(tmp_path):
+    from tools.delegate_tool import delegate_task
+    from tools.terminal_tool import record_session_cwd
+
+    _enable()
+    parent, model = _parent(), _AlwaysLimited()
+    parent._current_task_id = "parent-task"
+    record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
+    def unsupported(**kwargs):
+        child = model(**kwargs)
+        child.api_mode = "codex_app_server"
+        return child
+    with patch("run_agent.AIAgent", side_effect=unsupported):
+        out = json.loads(delegate_task(tasks=[{"goal": "summarize supplied text", "transcript_only_auto_resume": True}],
+                                       background=True, parent_agent=parent))
+        event = _settled(out["delegation_id"])
+    assert "auto_resume" not in event["results"][0]
+    assert _db_rows(parent)[out["subagent_ids"][0]][2].get("transcript_only_resume_policy") is None
+
+
 def test_stop_on_a_waiting_child_dismisses_it_and_releases_its_pin(tmp_path):
     from tools.delegate_tool import delegate_task
     from tools.delegate_tool_auto_resume import tick
