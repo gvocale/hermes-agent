@@ -713,6 +713,10 @@ def _dispatch_authorized_once(
     from tools.hosted_tool_policy import hosted_tool_refusal
     block_message, block_error_type = hosted_tool_refusal(ref.name), "hosted_tool_refused"
     if block_message is None:
+        from agent.delegation_readonly_policy import refusal
+        if block_message := refusal(agent, ref.name):
+            block_error_type = "readonly_worker_refused"
+    if block_message is None:
         block_message, block_error_type = scope_block, "tool_scope_block"
     if block_message is None:
         block_error_type = "plugin_block"

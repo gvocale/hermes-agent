@@ -2060,6 +2060,9 @@ def invoke_tool(agent, function_name: str, function_args: dict, effective_task_i
         InlineToolContext, apply_transform_tool_result, emit_terminal_post_tool_call,
         resolve_invoke_tool_executor, tool_hook_ids
     )
+    from agent.delegation_readonly_policy import refusal
+    if blocked := refusal(agent, function_name):
+        return json.dumps({"error": blocked}, ensure_ascii=False)
     if not isinstance(function_args, dict):
         function_args = {}
     hook_ids = tool_hook_ids(agent, effective_task_id, tool_call_id)
