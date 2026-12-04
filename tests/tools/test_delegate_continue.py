@@ -43,7 +43,7 @@ class _ScriptedModel:
 
         child = MagicMock()
         child.session_id = kw.get("session_id") or f"child-sess-{len(self.builds)}"
-        child.model, child.provider = kw.get("model"), kw.get("provider")
+        child.model, child.provider, child.api_mode = kw.get("model"), kw.get("provider"), kw.get("api_mode") or "chat_completions"
         child._parent_session_id = kw.get("parent_session_id")  # the ownership spine, as AIAgent stamps it
         child.get_activity_summary.return_value = {"api_call_count": 1, "current_tool": None, "last_activity_ts": 0}
         db = kw["session_db"]
@@ -51,7 +51,8 @@ class _ScriptedModel:
         def run_conversation(user_message, conversation_history=None, **_):
             from tests.fixtures.storage_seed import seed_messages, seed_session
             self.turns.append({"session_id": child.session_id, "message": user_message,
-                               "history": conversation_history, "home": str(get_hermes_home())})
+                               "history": conversation_history, "home": str(get_hermes_home()),
+                               "tools": child.tools})
             seed_session(db, child.session_id, "subagent", parent_session_id=kw.get("parent_session_id"))
             reply = f"done: {user_message}"
             seed_messages(db, child.session_id, {"role": "user", "content": user_message},

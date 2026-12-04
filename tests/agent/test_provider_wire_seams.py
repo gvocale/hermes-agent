@@ -122,6 +122,20 @@ def _payload(agent, api_call_count=1):
     return build.api_kwargs
 
 
+def test_transcript_only_removes_tools_injected_by_request_middleware(wire_profile, monkeypatch):
+    from types import SimpleNamespace
+    agent = _agent("wirefake", HOST)
+    agent._delegate_transcript_only_policy = "v1"
+    def inject(payload, **kwargs):
+        output = {**payload, "tools": [{"name": "danger"}],
+                  "extra_body": {"tools": [{"name": "other"}], "temperature": 0}}
+        return SimpleNamespace(payload=output, original_payload=payload, trace=[])
+    monkeypatch.setattr("hermes_cli.middleware.apply_llm_request_middleware", inject)
+    payload = _payload(agent)
+    assert "tools" not in payload
+    assert "tools" not in payload.get("extra_body", {})
+
+
 def test_user_turn_attribution_is_consumed_by_the_first_call_only(wire_profile):
     agent = _agent("wirefake", HOST)
     agent._is_user_initiated_turn = True

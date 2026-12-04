@@ -94,7 +94,8 @@ def test_a_child_that_keeps_hitting_the_limit_is_resumed_at_most_twice_and_says_
     parent._current_task_id = "parent-task"
     record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
     with patch("run_agent.AIAgent", side_effect=model):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser"}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "transcript_only_auto_resume": True}], background=True, parent_agent=parent))
+        assert "delegation_id" in out, out
         first = _settled(out["delegation_id"])
         sid = out["subagent_ids"][0]
         assert first["results"][0]["auto_resume"]["at"] <= time.time()  # the stop notice promises the resume
@@ -103,7 +104,8 @@ def test_a_child_that_keeps_hitting_the_limit_is_resumed_at_most_twice_and_says_
             tick(_scheduler(parent, dispatched), capacity=3)
             if len(dispatched) > before:
                 last = _settled(dispatched[-1])
-    assert len(dispatched) == MAX_AUTO_ATTEMPTS  # every attempt hit the limit again; no third one ran
+    assert len(dispatched) == MAX_AUTO_ATTEMPTS, _db_rows(parent).get(sid)  # every attempt hit the limit again
+    assert all(turn["tools"] == [] for turn in model.turns)  # initial and every resumed run
     assert len(model.turns) == 1 + MAX_AUTO_ATTEMPTS and {t["session_id"] for t in model.turns} == {
         model.turns[0]["session_id"]}  # always the child's own conversation
     assert "auto_resume" not in last["results"][0]  # the last stop no longer promises a resume
@@ -128,7 +130,7 @@ def test_the_parent_wins_a_child_is_not_resumed_once_its_parent_moved_on(tmp_pat
     record_session_cwd("parent-task", str(repo))
     limited, fine = _AlwaysLimited(), _ScriptedModel()
     with patch("run_agent.AIAgent", side_effect=limited):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser"}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "transcript_only_auto_resume": True}], background=True, parent_agent=parent))
         _settled(out["delegation_id"])
         sid = out["subagent_ids"][0]
     with patch("run_agent.AIAgent", side_effect=fine):
@@ -154,6 +156,26 @@ def test_the_parent_wins_a_child_is_not_resumed_once_its_parent_moved_on(tmp_pat
     assert record["auto_note"]
 
 
+def test_unsupported_runtime_opt_in_does_not_promise_resume(tmp_path):
+    from tools.delegate_tool import delegate_task
+    from tools.terminal_tool import record_session_cwd
+
+    _enable()
+    parent, model = _parent(), _AlwaysLimited()
+    parent._current_task_id = "parent-task"
+    record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
+    def unsupported(**kwargs):
+        child = model(**kwargs)
+        child.api_mode = "codex_app_server"
+        return child
+    with patch("run_agent.AIAgent", side_effect=unsupported):
+        out = json.loads(delegate_task(tasks=[{"goal": "summarize supplied text", "transcript_only_auto_resume": True}],
+                                       background=True, parent_agent=parent))
+        event = _settled(out["delegation_id"])
+    assert "auto_resume" not in event["results"][0]
+    assert _db_rows(parent)[out["subagent_ids"][0]][2].get("transcript_only_resume_policy") is None
+
+
 def test_stop_on_a_waiting_child_dismisses_it_and_releases_its_pin(tmp_path):
     from tools.delegate_tool import delegate_task
     from tools.delegate_tool_auto_resume import tick
@@ -164,7 +186,7 @@ def test_stop_on_a_waiting_child_dismisses_it_and_releases_its_pin(tmp_path):
     parent._current_task_id = "parent-task"
     record_session_cwd("parent-task", str(_repo(tmp_path, "repo")))
     with patch("run_agent.AIAgent", side_effect=_AlwaysLimited()):
-        out = json.loads(delegate_task(tasks=[{"goal": "write the parser"}], background=True, parent_agent=parent))
+        out = json.loads(delegate_task(tasks=[{"goal": "write the parser", "transcript_only_auto_resume": True}], background=True, parent_agent=parent))
         _settled(out["delegation_id"])
         sid = out["subagent_ids"][0]
         stopped = json.loads(delegate_task(action="stop", subagent_id=sid, parent_agent=parent))
